@@ -1,0 +1,108 @@
+FROM ubuntu:22.04
+ARG ROLE=worker
+ARG HADOOP_VERSION=3.4.1
+ARG SPARK_VERSION=3.5.7
+
+# Install Java and set JAVA_HOME
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    openjdk-11-jdk \
+    ssh \
+    rsync \
+    curl \
+    procps \
+    net-tools \
+    iputils-ping \
+    wget \
+    ca-certificates \
+    python3 \
+    python3-pip \
+    sudo \
+    openssh-server \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create Hadoop user first
+RUN useradd -ms /bin/bash hadoop && \
+    echo "hadoop:hadoop" | chpasswd && \
+    adduser hadoop sudo && \
+    sed -i 's/%sudo.*/%sudo ALL=(ALL:ALL) NOPASSWD:ALL/' /etc/sudoers && \
+    mkdir -p /hadoop/dfs/name /hadoop/dfs/data && \
+    chown -R hadoop:hadoop /hadoop
+
+# Set up Java environment correctly
+ENV JAVA_HOME=/usr/lib/jvm/java-11-openjdk-arm64
+
+# Set environment variables globally
+ENV HADOOP_HOME=/opt/hadoop
+ENV SPARK_HOME=/opt/spark
+ENV PATH=$JAVA_HOME/bin:$HADOOP_HOME/bin:$HADOOP_HOME/sbin:$SPARK_HOME/bin:$PATH
+
+# Create directories for logs with correct permissions
+RUN mkdir -p $SPARK_HOME/logs /hadoop/dfs/name /hadoop/dfs/data && \
+    chown -R hadoop:hadoop $SPARK_HOME/logs /hadoop/dfs && \
+    chmod -R 755 $SPARK_HOME/logs /hadoop/dfs
+
+# Add environment variables to both global profile and user's bashrc
+RUN echo "export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-arm64" >> /etc/profile && \
+    echo "export HADOOP_HOME=$HADOOP_HOME" | tee -a /etc/profile /home/hadoop/.bashrc && \
+    echo "export SPARK_HOME=$SPARK_HOME" | tee -a /etc/profile /home/hadoop/.bashrc && \
+    echo "export PATH=$PATH" | tee -a /etc/profile /home/hadoop/.bashrc && \
+    echo "export HADOOP_CONF_DIR=$HADOOP_HOME/etc/hadoop" | tee -a /etc/profile /home/hadoop/.bashrc
+
+# Create hadoop-env.sh file
+RUN mkdir -p $HADOOP_HOME/etc/hadoop && \
+    echo "export JAVA_HOME=$JAVA_HOME" >> $HADOOP_HOME/etc/hadoop/hadoop-env.sh && \
+    echo "export HADOOP_HOME=$HADOOP_HOME" >> $HADOOP_HOME/etc/hadoop/hadoop-env.sh && \
+    echo "export HADOOP_CONF_DIR=$HADOOP_HOME/etc/hadoop" >> $HADOOP_HOME/etc/hadoop/hadoop-env.sh && \
+    chown -R hadoop:hadoop $HADOOP_HOME/etc/hadoop
+
+# Configure SSH
+RUN mkdir /run/sshd && \
+    echo "PermitRootLogin yes" >> /etc/ssh/sshd_config && \
+    echo "PasswordAuthentication yes" >> /etc/ssh/sshd_config && \
+    sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    echo "StrictHostKeyChecking no" >> /etc/ssh/ssh_config && \
+    echo "UserKnownHostsFile /dev/null" >> /etc/ssh/ssh_config
+
+RUN service ssh start && service ssh stop
+
+# Note: User creation moved up to coincide with directory creation
+
+WORKDIR /opt
+
+# Copy and extract Hadoop and Spark from local packages
+COPY ../packages/hadoop-${HADOOP_VERSION}.tar.gz /opt/
+COPY ../packages/spark-${SPARK_VERSION}-bin-hadoop3.tgz /opt/
+
+RUN echo "Extracting Hadoop..." && \
+    rm -rf hadoop/* && \
+    tar xzf hadoop-${HADOOP_VERSION}.tar.gz && \
+    rm hadoop-${HADOOP_VERSION}.tar.gz && \
+    echo "Moving files..." && \
+    mv hadoop-${HADOOP_VERSION}/* hadoop/ && \
+    rmdir hadoop-${HADOOP_VERSION} && \
+    echo "Setting permissions..." && \
+    chmod -R 755 hadoop/bin/* hadoop/sbin/* && \
+    mkdir -p hadoop/etc/hadoop && \
+    chown -R hadoop:hadoop /opt/hadoop && \
+    echo "Final Hadoop directory structure:" && \
+    ls -la hadoop && \
+    ls -la hadoop/bin && \
+    echo "Extracting Spark..." && \
+    tar xzf spark-${SPARK_VERSION}-bin-hadoop3.tgz && \
+    rm spark-${SPARK_VERSION}-bin-hadoop3.tgz && \
+    mv spark-${SPARK_VERSION}-bin-hadoop3/* spark/ && \
+    rmdir spark-${SPARK_VERSION}-bin-hadoop3 && \
+    chown -R hadoop:hadoop /opt/spark
+
+COPY hadoop/config /opt/config
+RUN cp /opt/config/* $HADOOP_HOME/etc/hadoop/ || true
+RUN cp /opt/config/spark-defaults.conf $SPARK_HOME/conf/ || true
+
+COPY hadoop/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+EXPOSE 9870 8088 7077 8080 50070 50075 8042
+
+USER hadoop
+WORKDIR /home/hadoop
+ENTRYPOINT ["/entrypoint.sh"]

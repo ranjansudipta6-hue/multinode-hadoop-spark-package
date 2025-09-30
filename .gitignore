@@ -1,0 +1,11 @@
+# Ignore Hadoop and Spark packages
+packages/
+*.tar.gz
+*.tgz
+
+# Hadoop logs
+hadoop/logs/
+
+# General
+.DS_Store
+.env

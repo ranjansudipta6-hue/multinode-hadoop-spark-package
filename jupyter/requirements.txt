@@ -1,0 +1,14 @@
+jupyterlab
+ipykernel
+pyspark==3.4.1
+pandas
+numpy
+scipy
+scikit-learn
+matplotlib
+# seaborn intentionally not forced; optional
+psycopg2-binary
+mysql-connector-python
+sqlalchemy
+pyarrow
+fastparquet

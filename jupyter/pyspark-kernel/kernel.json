@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "/opt/conda/bin/python",
+    "-m",
+    "ipykernel_launcher",
+    "-f",
+    "{connection_file}"
+  ],
+  "display_name": "PySpark (Cluster)",
+  "language": "python",
+  "env": {
+    "PYSPARK_PYTHON": "/opt/conda/bin/python",
+    "SPARK_HOME": "/opt/spark",
+    "PYTHONPATH": "/opt/spark/python/:/opt/spark/python/lib/py4j-0.10.9.7-src.zip",
+    "SPARK_CONF_DIR": "/opt/spark/conf"
+  }
+}
